@@ -1,0 +1,65 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build web editor
+        shell: pwsh
+        env:
+          HUMANOIT_EDITOR_ORIGIN: ''
+        run: npx vite build --mode web --outDir output/web --emptyOutDir
+      - name: Stage app
+        shell: pwsh
+        run: |
+          $stage = "output/stage"
+          New-Item -ItemType Directory -Force "$stage/node","$stage/app" | Out-Null
+          Copy-Item (Get-Command node).Source "$stage/node/node.exe"
+          robocopy . "$stage/app" /E /NFL /NDL /NJH /NJS /XD .git tests output .github /XF *.md.bak
+          if ($LASTEXITCODE -ge 8) { exit 1 }
+          robocopy output/web "$stage/app/output/web" /E /NFL /NDL /NJH /NJS
+          if ($LASTEXITCODE -ge 8) { exit 1 }
+          exit 0
+      - name: Smoke test launcher
+        shell: pwsh
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\appdata"
+          $p = Start-Process output/stage/node/node.exe -ArgumentList "output/stage/app/windows-app/launcher.mjs","--no-browser" -PassThru -NoNewWindow
+          Start-Sleep 25
+          $r = Invoke-WebRequest http://localhost:5848/editor -UseBasicParsing
+          if ($r.StatusCode -ne 200) { exit 1 }
+          Get-Content "$env:APPDATA\Claude\claude_desktop_config.json"
+          Stop-Process $p.Id -Force
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $env:HUMANOIT_VERSION = (Get-Content package.json | ConvertFrom-Json).version
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" windows-app\humanoit.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Humanoit-Setup
+          path: output/installer/Humanoit-Setup.exe
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "local-${{ github.run_number }}"
+          gh release create $tag output/installer/Humanoit-Setup.exe --repo ${{ github.repository }} --title "Humanoit local $tag" --notes "Local-only Windows installer (no Gemini/Tripo)."

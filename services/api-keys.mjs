@@ -12,9 +12,13 @@ const valid=data=>data&&typeof data==='object'&&!Array.isArray(data)&&Object.ent
 
 // Local, infrequent operations. Read on demand so dev, preview and restarted
 // servers share changes without rebuilding services or resetting paid job IDs.
+// Local-only builds (HUMANOIT_LOCAL_ONLY=1) never hold provider keys, so
+// Gemini, Vertex and Tripo requests cannot start.
+const localOnly=()=>process.env.HUMANOIT_LOCAL_ONLY==='1'
 export function keyStore(dir=dataDir()){
   const file=join(dir,'api-keys.json')
   function read(){
+    if(localOnly())return {}
     try{
       const keys=JSON.parse(readFileSync(file,'utf8'))
       if(!valid(keys))throw Error()
@@ -31,6 +35,7 @@ export function keyStore(dir=dataDir()){
     return result
   }
   function save(changes){
+    if(localOnly())throw Error('This local-only build has third-party AI services disabled.')
     if(!valid(changes)||!Object.keys(changes).length)throw Error('Invalid API keys.')
     const keys={...read(),...changes}
     for(const id of Object.keys(keys))if(keys[id]===null)delete keys[id]
@@ -51,9 +56,10 @@ export function providerConfig(server,store=keyStore()){
   // sourced exclusively from the user's local Humanoit settings.
   // The standalone companion has neither a Vite dependency nor a project .env.
   const env=server.config?createRequire(import.meta.url)('vite').loadEnv(server.config.mode,server.config.root,'FORMA_'):process.env
+  const off=localOnly()
   return {
-    FORMA_GOOGLE_PROJECT:env.FORMA_GOOGLE_PROJECT,
-    FORMA_GOOGLE_TOKEN:env.FORMA_GOOGLE_TOKEN,
+    FORMA_GOOGLE_PROJECT:off?undefined:env.FORMA_GOOGLE_PROJECT,
+    FORMA_GOOGLE_TOKEN:off?undefined:env.FORMA_GOOGLE_TOKEN,
     FORMA_TRIPO_MODEL:env.FORMA_TRIPO_MODEL,
     get integrations(){return store.status()},
     get GEMINI_API_KEY(){return store.read().gemini},
