@@ -107,6 +107,7 @@ export async function installManagedPython(home,{progress=()=>{},signal,wheels,c
     const advice=storage?'Free up disk space and try setup again.':
       windows&&action.startsWith('Checking')?'Check the Microsoft Visual C++ x64 runtime, then try again.':
       'Check your connection and free disk space, then try setup again.'
+    console.error('[python setup] '+action+' failed:',(error.stderr||error.message||'').toString().trim())
     throw Error(action+' failed. '+advice,{cause:error})
   }finally{
     await rm(work,{recursive:true,force:true,maxRetries:3})
