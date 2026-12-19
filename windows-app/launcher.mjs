@@ -8,6 +8,23 @@ import {existsSync,readdirSync,readFileSync,writeFileSync,copyFileSync,mkdirSync
 import {join,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
+// Windows refuses to create Python's version links under a folder reached
+// through a junction or redirected profile (os error 448). Keep Humanoit's
+// data on a plain path in that case.
+import {lstatSync} from 'node:fs'
+import {homedir} from 'node:os'
+function hasReparsePoint(target){
+  const parts=target.split(/[\\/]+/)
+  for(let i=2;i<=parts.length;i++){
+    try{if(lstatSync(parts.slice(0,i).join('\\')).isSymbolicLink())return true}catch{return false}
+  }
+  return false
+}
+if(process.platform==='win32'&&!process.env.HUMANOIT_HOME&&true){
+  process.env.HUMANOIT_HOME=(process.env.SystemDrive||'C:')+'\\Humanoit'
+  console.log('Using '+process.env.HUMANOIT_HOME+' for Humanoit data.')
+}
+
 const app=fileURLToPath(new URL('../',import.meta.url))
 const port=5848
 const origin='http://localhost:'+port
